@@ -56,6 +56,8 @@ main{max-width:1240px;margin:auto;padding:20px 16px 60px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
 .bar .grow{flex:1}
 .hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+label.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin-top:10px;min-height:44px;cursor:pointer}
+label.chk input{width:22px;height:22px;min-height:0;accent-color:var(--acc)}
 .crops{display:flex;gap:8px;margin-top:10px;align-items:flex-start}
 .crops canvas{height:34px;width:auto;max-width:48%;border-radius:4px;border:1px solid var(--line)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
@@ -127,10 +129,11 @@ details.raw pre{white-space:pre-wrap;margin:6px 0 0;font-size:12px}
   <div>
     <div class="cam">
       <canvas id="view" width="1280" height="960"></canvas>
-      <div class="msg" id="camMsg"><p>Point your webcam at a card and line it up with the frame. The scanner reads the card name and the set code and collector number in the bottom-left corner.</p><button class="pri" id="camStart">Start camera</button></div>
+      <div class="msg" id="camMsg"><p>Start the camera and hold cards up to it. The scanner finds each card on its own and reads the card name and the set code and collector number in the bottom-left corner.</p><button class="pri" id="camStart">Start camera</button></div>
     </div>
     <div class="bar">
-      <button class="pri" id="scanBtn" disabled>Scan card</button>
+      <button class="pri" id="scanBtn" disabled>Scan now</button>
+      <button id="pauseBtn" disabled>Pause</button>
       <button id="photoBtn">Take photo</button>
       <button id="uploadBtn">Upload</button>
       <input type="file" id="photo" accept="image/*" capture="environment" hidden>
@@ -138,7 +141,8 @@ details.raw pre{white-space:pre-wrap;margin:6px 0 0;font-size:12px}
       <span class="grow"></span>
       <select id="cam" aria-label="Camera" hidden></select>
     </div>
-    <p class="hint">Tap the picture (or press Space) to scan. Fill the white frame with the card, flat and evenly lit, so the two orange boxes sit on the name and the bottom-left text. Photos should be taken or cropped close to the card.</p>
+    <label class="chk"><input type="checkbox" id="autoAdd"> Add cards automatically when the exact printing is matched</label>
+    <p class="hint">Scanning runs all the time. Hold a card anywhere in view, on a plain background that contrasts with its border. The outline turns orange while it reads and green once it's identified, then you can swap in the next card. Tap the picture or press Space to force a scan.</p>
     <div class="crops" id="crops"></div>
   </div>
 
@@ -272,6 +276,10 @@ const NAME={x:.06,y:.035,w:.72,h:.068};   // title bar, left of the mana cost
 const INFO={x:.035,y:.885,w:.47,h:.092};  // collector number + set code + language
 function guide(W,H){let gh=H*.86,gw=gh*63/88;if(gw>W*.9){gw=W*.9;gh=gw*88/63}return{x:(W-gw)/2,y:(H-gh)/2,w:gw,h:gh}}
 
+const CW=945,CH=1320; // size of the straightened card image
+let quad=null,quadState='seek'; // detected card corners (video pixels) and what we're doing with them
+const cvOk=()=>!!window.cv?.Mat;
+
 function camMsg(html){const m=$('#camMsg');m.hidden=!html;if(html)m.innerHTML=html}
 async function startCam(deviceId){
   stopCam();
@@ -281,11 +289,16 @@ async function startCam(deviceId){
     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:deviceId?{deviceId:{exact:deviceId},...size}:{facingMode:'environment',...size}});
   }catch(e){camMsg(`<p>Couldn't open the camera (${esc(e.name)}). Allow camera access in your browser settings and try again, or use Take photo.</p><button class="pri" id="camStart">Try again</button>`);return}
   video.srcObject=stream;await video.play();
-  camMsg('');$('#scanBtn').disabled=false;
+  camMsg('');$('#scanBtn').disabled=false;$('#pauseBtn').disabled=false;
   try{localStorage.setItem(KEY+'-cam','1')}catch{}
   listCams();draw();
+  getWorker().catch(()=>{});
+  if(!cvOk())status('Loading card detector (about 10 MB, first time only)…');
+  loadCv().then(()=>{if(!busy)status('Looking for a card… hold one up to the camera.')})
+    .catch(e=>status(e.message+'. Fit the card in the white frame and tap the picture to scan.',true));
+  tick();
 }
-function stopCam(){cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null}
+function stopCam(){cancelAnimationFrame(raf);clearTimeout(tickT);stream?.getTracks().forEach(t=>t.stop());stream=null}
 async function listCams(){
   const sel=$('#cam');
   const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
@@ -299,20 +312,135 @@ function draw(){
   if(W){
     if(view.width!==W||view.height!==H){view.width=W;view.height=H}
     vctx.drawImage(video,0,0);
-    const g=guide(W,H);
-    vctx.fillStyle='rgba(0,0,0,.5)';
-    vctx.beginPath();vctx.rect(0,0,W,H);vctx.rect(g.x,g.y,g.w,g.h);vctx.fill('evenodd');
-    vctx.lineWidth=Math.max(2,W/400);
-    vctx.strokeStyle='#fff';vctx.strokeRect(g.x,g.y,g.w,g.h);
-    vctx.strokeStyle='#ff6a4a';
-    for(const r of [NAME,INFO])vctx.strokeRect(g.x+r.x*g.w,g.y+r.y*g.h,r.w*g.w,r.h*g.h);
+    vctx.lineWidth=Math.max(3,W/250);vctx.lineJoin='round';
+    if(cvOk()){
+      if(quad){
+        vctx.strokeStyle={read:'#ffb02e',done:'#3fd28b'}[quadState]||'#ffffff';
+        vctx.beginPath();quad.forEach((p,i)=>i?vctx.lineTo(p.x,p.y):vctx.moveTo(p.x,p.y));vctx.closePath();vctx.stroke();
+      }
+    }else{ // detector unavailable: fall back to a fixed frame
+      const g=guide(W,H);
+      vctx.fillStyle='rgba(0,0,0,.5)';
+      vctx.beginPath();vctx.rect(0,0,W,H);vctx.rect(g.x,g.y,g.w,g.h);vctx.fill('evenodd');
+      vctx.strokeStyle='#fff';vctx.strokeRect(g.x,g.y,g.w,g.h);
+    }
   }
   raf=requestAnimationFrame(draw);
 }
-function grabFrame(){
+function frameCanvas(){
   const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;
-  c.getContext('2d').drawImage(video,0,0);
-  return{src:c,rect:guide(c.width,c.height)};
+  c.getContext('2d').drawImage(video,0,0);return c;
+}
+function cropRect(src,r){
+  const c=document.createElement('canvas');c.width=Math.round(r.w);c.height=Math.round(r.h);
+  c.getContext('2d').drawImage(src,r.x,r.y,r.w,r.h,0,0,c.width,c.height);return c;
+}
+function rot180(src){
+  const c=document.createElement('canvas');c.width=src.width;c.height=src.height;
+  const x=c.getContext('2d');x.translate(c.width,c.height);x.rotate(Math.PI);x.drawImage(src,0,0);return c;
+}
+
+/* ---------- card detection (OpenCV.js) ---------- */
+const CV_URL='https://docs.opencv.org/4.10.0/opencv.js';
+let cvP=null;
+function loadCv(){
+  return cvP??=new Promise((res,rej)=>{
+    const s=document.createElement('script');s.src=CV_URL;s.async=true;
+    s.onerror=()=>{cvP=null;rej(new Error('Card detector failed to load'))};
+    s.onload=async()=>{
+      try{
+        for(let i=0;i<600;i++){
+          if(window.cv instanceof Promise)window.cv=await window.cv;
+          if(cvOk())return res();
+          await sleep(100);
+        }
+        rej(new Error('Card detector took too long to start'));
+      }catch(e){rej(e)}
+    };
+    document.head.append(s);
+  });
+}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function orderQuad(p){
+  const s=[...p].sort((a,b)=>(a.x+a.y)-(b.x+b.y)),d=[...p].sort((a,b)=>(a.y-a.x)-(b.y-b.x));
+  return[s[0],d[0],s[3],d[3]]; // top-left, top-right, bottom-right, bottom-left
+}
+const quadW=q=>(dist(q[0],q[1])+dist(q[3],q[2]))/2,quadH=q=>(dist(q[0],q[3])+dist(q[1],q[2]))/2;
+// card lying sideways: turn the corner order so the warp comes out portrait
+const orient=q=>quadW(q)>quadH(q)?[q[3],q[0],q[1],q[2]]:q;
+const qDist=(a,b)=>a.reduce((s,p,i)=>s+dist(p,b[i]),0)/4/Math.max(quadW(b),quadH(b));
+const small=document.createElement('canvas');
+function findCard(src){
+  if(!cvOk())return null;
+  const cv=window.cv,k=Math.min(1,640/Math.max(src.width,src.height));
+  small.width=Math.round(src.width*k);small.height=Math.round(src.height*k);
+  small.getContext('2d').drawImage(src,0,0,small.width,small.height);
+  const m=cv.imread(small),g=new cv.Mat(),e=new cv.Mat(),cs=new cv.MatVector(),h=new cv.Mat(),ap=new cv.Mat(),kern=cv.Mat.ones(3,3,cv.CV_8U);
+  let best=null,bestA=0;
+  try{
+    cv.cvtColor(m,g,cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(g,g,new cv.Size(5,5),0);
+    cv.Canny(g,e,40,120);
+    cv.dilate(e,e,kern);
+    cv.findContours(e,cs,h,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
+    const minA=small.width*small.height*.06;
+    for(let i=0;i<cs.size();i++){
+      const c=cs.get(i),a=cv.contourArea(c);
+      if(a>minA&&a>bestA){
+        let pts=null;
+        cv.approxPolyDP(c,ap,.03*cv.arcLength(c,true),true);
+        if(ap.rows===4&&cv.isContourConvex(ap)){pts=[];for(let j=0;j<4;j++)pts.push({x:ap.data32S[j*2],y:ap.data32S[j*2+1]})}
+        else{const r=cv.minAreaRect(c);if(a/(r.size.width*r.size.height)>.85)pts=cv.RotatedRect.points(r).map(p=>({x:p.x,y:p.y}))}
+        if(pts){
+          pts=orderQuad(pts);
+          const ar=Math.min(quadW(pts),quadH(pts))/Math.max(quadW(pts),quadH(pts)); // a card is 63:88 ≈ .72
+          if(ar>.6&&ar<.83){best=pts;bestA=a}
+        }
+      }
+      c.delete();
+    }
+  }finally{[m,g,e,cs,h,ap,kern].forEach(x=>x.delete())}
+  return best&&best.map(p=>({x:p.x/k,y:p.y/k}));
+}
+function warp(src,q){
+  const cv=window.cv,m=cv.imread(src),out=new cv.Mat();
+  const s=cv.matFromArray(4,1,cv.CV_32FC2,q.flatMap(p=>[p.x,p.y])),d=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,CW,0,CW,CH,0,CH]);
+  const T=cv.getPerspectiveTransform(s,d);
+  cv.warpPerspective(m,out,T,new cv.Size(CW,CH),cv.INTER_LINEAR,cv.BORDER_REPLICATE);
+  const c=document.createElement('canvas');cv.imshow(c,out);
+  [m,out,s,d,T].forEach(x=>x.delete());
+  return c;
+}
+
+/* ---------- continuous scanning ---------- */
+let tickT=0,busy=false,paused=false,lastQ=null,stableN=0,missN=0,lockQ=null;
+async function tick(){
+  clearTimeout(tickT);
+  if(!stream)return;
+  if(!paused&&!busy&&!$('#scanView').hidden&&cvOk()&&video.videoWidth){
+    const f=frameCanvas(),q=findCard(f);
+    quad=q;
+    if(!q){
+      stableN=0;lastQ=null;
+      if(++missN>=3&&lockQ){lockQ=null;status('Looking for a card…')} // card left: ready for the next one
+    }else{
+      missN=0;
+      stableN=lastQ&&qDist(q,lastQ)<.03?stableN+1:0;lastQ=q;
+      if(lockQ&&qDist(q,lockQ)>.3)lockQ=null; // a different card slid in
+      if(lockQ)quadState='done';
+      else if(stableN>=2){ // held still for ~half a second
+        quadState='read';busy=true;
+        try{if(await scanCard(warp(f,orient(q)),true)){lockQ=q;quadState='done'}else quadState='seek'}
+        catch(e){status('Scan failed: '+e.message,true);quadState='seek'}
+        finally{busy=false;stableN=0}
+      }else quadState='seek';
+    }
+  }
+  tickT=setTimeout(tick,250);
+}
+function setPaused(p){
+  paused=p;$('#pauseBtn').textContent=p?'Resume':'Pause';
+  if(p){quad=null;status('Scanning paused.')}else{lockQ=null;status('Looking for a card…');tick()}
 }
 
 /* crop a region of the card, upscale, grayscale, stretch contrast, make text dark on light */
@@ -359,38 +487,61 @@ function parseInfo(text,codes){
   return{set,cn:f?String(parseInt(f[1],10)):''};
 }
 
-let busy=false;
-async function scan(frame){
-  if(busy)return;busy=true;$('#scanBtn').disabled=true;
+/* read the name and the corner text off a straightened, portrait card image */
+async function readCard(card){
+  const full={x:0,y:0,w:card.width,h:card.height};
+  const nc=crop(card,full,NAME,1100),ic=crop(card,full,INFO,900);
+  const [w,codes]=await Promise.all([getWorker(),loadSets()]);
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
+  const nr=(await w.recognize(nc)).data;
+  await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ '});
+  const ir=(await w.recognize(ic)).data;
+  return{nc,ic,nt:nr.text,it:ir.text,conf:nr.confidence,name:cleanName(nr.text),...parseInfo(ir.text,codes)};
+}
+async function scanCard(card,auto){
+  status(auto?'Card found, reading…':'Reading card…');
+  let r=await readCard(card);
+  if(r.conf<55&&!(r.set&&r.cn)){ // maybe upside down (or turned the other way)
+    const r2=await readCard(rot180(card));
+    if(r2.conf>r.conf||(r2.set&&r2.cn))r=r2;
+  }
+  $('#crops').replaceChildren(r.nc,r.ic);
+  $('#raw').textContent=`Name box: ${r.nt.trim()||'(nothing)'}\nCorner box: ${r.it.trim().replace(/\s*\n\s*/g,' / ')||'(nothing)'}\n\nUnderstood as: ${r.name||'?'} · set ${r.set||'?'} · #${r.cn||'?'}`;
+  if(r.name.length<3&&!(r.set&&r.cn)){
+    status(auto?'Found a card but couldn’t read it. Hold it flat, steady and well lit.':'Couldn’t read the card. Try again, or type the name.',true);
+    return false;
+  }
+  $('#fName').value=r.name;$('#fSet').value=r.set;$('#fCn').value=r.cn;
+  const how=await lookup();
+  if(how&&auto&&$('#autoAdd').checked){
+    if(how==='exact')addCur();
+    else status('Not auto-added: the printing isn’t certain. Pick it below and tap Add.',true);
+  }
+  return!!how;
+}
+async function manualScan(){
+  if(busy||!stream)return;busy=true;
   try{
-    const nc=crop(frame.src,frame.rect,NAME,1100),ic=crop(frame.src,frame.rect,INFO,900);
-    $('#crops').replaceChildren(nc,ic);
-    const [w,codes]=await Promise.all([getWorker(),loadSets()]);
-    status('Reading card…');
-    await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
-    const nt=(await w.recognize(nc)).data.text;
-    await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ '});
-    const it=(await w.recognize(ic)).data.text;
-    const name=cleanName(nt),{set,cn}=parseInfo(it,codes);
-    $('#fName').value=name;$('#fSet').value=set;$('#fCn').value=cn;
-    $('#raw').textContent=`Name box: ${nt.trim()||'(nothing)'}\nCorner box: ${it.trim().replace(/\s*\n\s*/g,' / ')||'(nothing)'}\n\nUnderstood as: ${name||'?'} · set ${set||'?'} · #${cn||'?'}`;
-    await lookup();
+    const f=frameCanvas(),q=findCard(f);
+    if(q)quad=q;
+    await scanCard(q?warp(f,orient(q)):cropRect(f,guide(f.width,f.height)),false);
+    if(q)lockQ=q;
   }catch(e){status('Scan failed: '+e.message,true)}
-  finally{busy=false;$('#scanBtn').disabled=!stream}
+  finally{busy=false}
 }
 
 /* ---------- lookup ---------- */
 let cur=null,prints=[];
 async function lookup(){
   const name=$('#fName').value.trim(),set=$('#fSet').value.trim().toLowerCase(),cn=$('#fCn').value.trim().replace(/^0+(?=\d)/,'');
-  if(!name&&!(set&&cn)){status('Couldn\'t read the card. Line it up with the frame, or type the name.',true);return}
+  if(!name&&!(set&&cn)){status('Type a card name, or a set code and number.',true);return''}
   status('Looking up…');
   let card=null,how='';
   if(set&&cn){try{card=await sf(`/cards/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`);how='exact'}catch{}}
   // a misread set/number can hit a real but different card: trust the name when they disagree
   if(card&&name.length>3&&sim(frontName(card),name)<.5&&sim(card.name,name)<.5){card=null;how=''}
   if(!card&&name){try{card=await sf('/cards/named?fuzzy='+encodeURIComponent(name));how='name'}catch{}}
-  if(!card){status(`No card found${name?` for “${name}”`:''}. Fix the name and press Look up.`,true);return}
+  if(!card){status(`No card found${name?` for “${name}”`:''}. Fix the name and press Look up.`,true);return''}
   prints=await allPrints(card);
   if(how==='name'&&set){
     const p=prints.find(p=>p.set===set&&p.collector_number===cn)||prints.find(p=>p.set===set);
@@ -401,6 +552,7 @@ async function lookup(){
   $('#pFilter').value='';
   status({exact:'Exact printing matched by set code and collector number.',set:'Matched by name; printing picked from the set code. Check it below.',name:'Matched by name. Pick the right printing below.'}[how]);
   showResult();
+  return how;
 }
 
 function updPrice(){
@@ -530,18 +682,30 @@ $('#tabScan').onclick=()=>tab('scan');
 $('#tabCol').onclick=()=>tab('col');
 $('#camMsg').addEventListener('click',e=>{if(e.target.id==='camStart')startCam()});
 $('#cam').onchange=e=>startCam(e.target.value);
-$('#scanBtn').onclick=()=>stream&&scan(grabFrame());
+$('#scanBtn').onclick=manualScan;
+$('#pauseBtn').onclick=()=>setPaused(!paused);
+try{$('#autoAdd').checked=localStorage.getItem(KEY+'-auto')==='1'}catch{}
+$('#autoAdd').onchange=e=>{try{localStorage.setItem(KEY+'-auto',e.target.checked?'1':'0')}catch{}};
 $('#uploadBtn').onclick=()=>$('#file').click();
 $('#photoBtn').onclick=()=>$('#photo').click();
-view.onclick=()=>stream&&!busy&&scan(grabFrame());
+view.onclick=manualScan;
 $('#photo').onchange=$('#file').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const f=e.target.files[0];e.target.value='';if(!f||busy)return;
+  busy=true;
   try{
     const img=await createImageBitmap(f);
-    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);
-    let w=c.width,h=w*88/63;if(h>c.height){h=c.height;w=h*63/88}
-    scan({src:c,rect:{x:(c.width-w)/2,y:(c.height-h)/2,w,h}});
-  }catch(err){status('Couldn\'t open that image: '+err.message,true)}
+    let c=document.createElement('canvas');
+    const k=Math.min(1,2400/Math.max(img.width,img.height)); // keep big phone photos manageable
+    c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    status('Finding the card in the photo…');
+    await loadCv().catch(()=>{});
+    const q=findCard(c);
+    let card;
+    if(q)card=warp(c,orient(q));
+    else{let w=c.width,h=w*88/63;if(h>c.height){h=c.height;w=h*63/88}card=cropRect(c,{x:(c.width-w)/2,y:(c.height-h)/2,w,h})}
+    await scanCard(card,false);
+  }catch(err){status('Couldn\'t read that image: '+err.message,true)}
+  finally{busy=false}
 };
 $('#find').onsubmit=e=>{e.preventDefault();lookup()};
 $('#prints').onclick=e=>{const b=e.target.closest('.pr');if(!b)return;cur=prints.find(p=>p.id===b.dataset.id)||cur;showResult()};
@@ -553,7 +717,7 @@ $('#cSort').onchange=renderCol;
 document.addEventListener('keydown',e=>{
   if(e.code!=='Space'||$('#scanView').hidden||!stream)return;
   if(e.target.closest('input,select,textarea,button'))return;
-  e.preventDefault();scan(grabFrame());
+  e.preventDefault();manualScan();
 });
 
 renderStats();
