@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MTG Collection Tracker</title>
+<meta name="theme-color" content="#1a1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MTG Collection">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3efea,#141118);
+  --panel:light-dark(#fff,#1f1a26);
+  --sunk:light-dark(#ebe5de,#17131c);
+  --line:light-dark(#dad2c9,#342c3e);
+  --ink:light-dark(#1c1720,#efeaf3);
+  --mute:light-dark(#6b6270,#a69eb0);
+  --acc:#d4462a;--acc-ink:#fff;
+  --ok:light-dark(#1d6f5a,#5cc7a6);
+  --warn:light-dark(#a3361f,#ff8a6e)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Cinzel,Georgia,serif;margin:0;line-height:1.05}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
+button:hover{border-color:var(--mute)}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{min-height:44px;font-size:16px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:500}
+label>input,label>select{color:var(--ink)}
+header{background:#1a1420;color:#f4eef8;border-bottom:4px solid var(--acc)}
+.top{max-width:1240px;margin:auto;padding:18px 16px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+.top h1{font-size:clamp(26px,4vw,38px);flex:1 1 auto}
+.stats{display:flex;gap:20px;font-size:13px;color:#c9bfd2}
+.stats b{display:block;font-size:20px;color:#fff;font-weight:700}
+nav{display:flex;gap:6px}
+nav button{background:transparent;color:#f4eef8;border-color:#4a3e57}
+nav button[aria-selected=true]{background:var(--acc);border-color:var(--acc)}
+main{max-width:1240px;margin:auto;padding:20px 16px 60px}
+.scan{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.scan{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}
+.cam{background:#0d0b10;border-radius:16px;overflow:hidden;position:relative;aspect-ratio:4/3;display:grid;place-items:center}
+@media(max-width:700px){.cam{aspect-ratio:3/4;max-height:72vh;margin-inline:auto}}
+.cam canvas{width:100%;height:100%;object-fit:contain;display:block;cursor:pointer;touch-action:manipulation}
+.cam .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#d8d0df;gap:12px;align-content:center}
+.cam .msg p{margin:0;max-width:40ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.bar .grow{flex:1}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.crops{display:flex;gap:8px;margin-top:10px;align-items:flex-start}
+.crops canvas{height:34px;width:auto;max-width:48%;border-radius:4px;border:1px solid var(--line)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+form.find{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) 90px 80px}
+form.find label:first-child{grid-column:1/-1}
+form.find button{grid-column:1/-1}
+@media(min-width:520px){form.find{grid-template-columns:minmax(0,1fr) 90px 80px auto}form.find label:first-child{grid-column:auto}form.find button{grid-column:auto;align-self:end}}
+#status{margin:12px 0 0;font-size:14px;color:var(--ok);min-height:21px}
+#status.err{color:var(--warn)}
+details.raw{font-size:13px;color:var(--mute);margin-top:4px}
+details.raw pre{white-space:pre-wrap;margin:6px 0 0;font-size:12px}
+.res{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:480px){.res{grid-template-columns:minmax(0,130px) minmax(0,1fr)}}
+.res img{width:100%;border-radius:4.75%/3.5%;display:block;background:var(--sunk);aspect-ratio:63/88}
+.res h2{font-size:24px}
+.meta{color:var(--mute);font-size:14px;margin:6px 0 10px}
+.price{font-size:26px;font-weight:700;margin-bottom:10px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opts .pri{grid-column:1/-1}
+.ph{display:flex;gap:10px;align-items:end;margin:18px 0 8px;flex-wrap:wrap}
+.ph h3{margin:0;font-size:15px;flex:1}
+.ph input{width:180px}
+#prints{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:8px}
+.pr{flex:none;width:118px;padding:6px;height:auto;display:grid;gap:2px;text-align:left;font-size:12px;line-height:1.3;scroll-snap-align:start;background:var(--sunk)}
+.pr img{width:100%;border-radius:5px;aspect-ratio:63/88;background:var(--line)}
+.pr span{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr.on{border:2px solid var(--acc);background:var(--panel)}
+.recent{margin-top:18px}
+.recent h3{font-size:15px;margin:0 0 6px}
+.recent ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.recent li{display:flex;gap:8px;align-items:center;font-size:14px;padding:4px 0;border-bottom:1px solid var(--line)}
+.recent li span{flex:1}
+.recent li button{min-height:34px;padding:0 10px;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:end}
+.tools .grow{flex:1 1 220px}
+.tools .grow input{width:100%}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.card img{width:100%;aspect-ratio:63/88;display:block;background:var(--sunk);object-fit:cover}
+.card .info{padding:8px 10px 10px;display:grid;gap:2px;font-size:13px}
+.card b{font-size:14px;line-height:1.25}
+.card .sub{color:var(--mute)}
+.card em{font-style:normal;color:var(--acc);font-weight:600}
+.card .row{display:flex;align-items:center;gap:6px;margin-top:6px}
+.card .row button{min-height:36px;width:36px;padding:0;font-size:18px}
+.card .q{min-width:22px;text-align:center;font-weight:700}
+.card .pv{margin-left:auto;font-weight:600}
+.empty{color:var(--mute);grid-column:1/-1;padding:40px 0;text-align:center}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1a1420;color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px)}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>MTG Collection</h1>
+    <div class="stats"><div><b id="sUnique">0</b>unique</div><div><b id="sTotal">0</b>cards</div><div><b id="sValue">$0</b>est. value</div></div>
+    <nav role="tablist">
+      <button role="tab" id="tabScan" aria-selected="true">Scan</button>
+      <button role="tab" id="tabCol" aria-selected="false">Collection</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="scanView" class="scan">
+  <div>
+    <div class="cam">
+      <canvas id="view" width="1280" height="960"></canvas>
+      <div class="msg" id="camMsg"><p>Point your webcam at a card and line it up with the frame. The scanner reads the card name and the set code and collector number in the bottom-left corner.</p><button class="pri" id="camStart">Start camera</button></div>
+    </div>
+    <div class="bar">
+      <button class="pri" id="scanBtn" disabled>Scan card</button>
+      <button id="photoBtn">Take photo</button>
+      <button id="uploadBtn">Upload</button>
+      <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+      <input type="file" id="file" accept="image/*" hidden>
+      <span class="grow"></span>
+      <select id="cam" aria-label="Camera" hidden></select>
+    </div>
+    <p class="hint">Tap the picture (or press Space) to scan. Fill the white frame with the card, flat and evenly lit, so the two orange boxes sit on the name and the bottom-left text. Photos should be taken or cropped close to the card.</p>
+    <div class="crops" id="crops"></div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <form class="find" id="find">
+        <label>Card name<input id="fName" list="ac" autocomplete="off" placeholder="Scan, or type a name"></label>
+        <label>Set code<input id="fSet" autocomplete="off" placeholder="e.g. MKM"></label>
+        <label>Number<input id="fCn" autocomplete="off" inputmode="numeric" placeholder="123"></label>
+        <button type="submit">Look up</button>
+        <datalist id="ac"></datalist>
+      </form>
+      <p id="status"></p>
+      <details class="raw"><summary>What the scanner read</summary><pre id="raw">Nothing scanned yet.</pre></details>
+
+      <div id="result" hidden>
+        <div class="res">
+          <img id="bigImg" alt="">
+          <div>
+            <h2 id="cName"></h2>
+            <div class="meta" id="cMeta"></div>
+            <div class="price" id="cPrice"></div>
+            <div class="opts">
+              <label>Finish<select id="fFinish"></select></label>
+              <label>Condition<select id="fCond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option><option>DMG</option></select></label>
+              <label>Language<select id="fLang"><option value="en">English</option><option value="ja">Japanese</option><option value="de">German</option><option value="fr">French</option><option value="it">Italian</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="ko">Korean</option><option value="ru">Russian</option><option value="zhs">Chinese (S)</option><option value="zht">Chinese (T)</option></select></label>
+              <label>Quantity<input id="fQty" type="number" min="1" value="1"></label>
+              <button class="pri" id="addBtn">Add to collection</button>
+            </div>
+          </div>
+        </div>
+        <div class="ph"><h3 id="pCount">Printings</h3><input id="pFilter" placeholder="Filter by set" aria-label="Filter printings"></div>
+        <div id="prints"></div>
+      </div>
+    </div>
+    <div class="recent" id="recentBox" hidden>
+      <h3>Just added</h3>
+      <ul id="recent"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="colView" hidden>
+  <div class="tools">
+    <label class="grow">Search<input id="cSearch" placeholder="Name, set or type"></label>
+    <label>Sort<select id="cSort"><option value="added">Recently added</option><option value="name">Name</option><option value="value">Price</option><option value="set">Set</option></select></label>
+    <button id="refresh">Refresh prices</button>
+    <button id="expCsv">Export CSV</button>
+    <button id="expJson">Back up</button>
+    <button id="impBtn">Restore</button>
+    <input type="file" id="impFile" accept=".json,application/json" hidden>
+  </div>
+  <div id="grid"></div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const FIN={nonfoil:'Non-foil',foil:'Foil',etched:'Etched foil'};
+const PK={nonfoil:'usd',foil:'usd_foil',etched:'usd_etched'};
+const KEY='mtg-collection-v1';
+
+/* ---------- storage ---------- */
+let col=[];
+try{col=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(col))}catch(e){toast('Could not save: '+e.message)}};
+
+/* ---------- ui helpers ---------- */
+let tt=0;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+function status(m,err){const s=$('#status');s.textContent=m||'';s.classList.toggle('err',!!err)}
+const money=n=>'$'+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+
+/* ---------- Scryfall ---------- */
+const API='https://api.scryfall.com';
+let nextAt=0;
+async function sf(path,opts={}){
+  const now=Date.now(),wait=Math.max(0,nextAt-now);
+  nextAt=Math.max(now,nextAt)+110; // stay under Scryfall's ~10 requests/second
+  if(wait)await sleep(wait);
+  const headers={Accept:'application/json'};
+  if(opts.body)headers['Content-Type']='application/json';
+  const r=await fetch(path.startsWith('http')?path:API+path,{...opts,headers});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.details||'HTTP '+r.status);e.status=r.status;throw e}
+  return j;
+}
+const imgOf=(c,size='normal')=>c.image_uris?.[size]||c.card_faces?.[0]?.image_uris?.[size]||'';
+const frontName=c=>c.card_faces?.[0]?.name||c.name;
+const priceOf=(p,f='nonfoil')=>p.prices?.[PK[f]]||'';
+const anyPrice=p=>p.prices?.usd||p.prices?.usd_foil||p.prices?.usd_etched||'';
+
+let setCodes=null;
+async function loadSets(){
+  if(setCodes)return setCodes;
+  try{const j=await sf('/sets');setCodes=new Set(j.data.map(s=>s.code.toUpperCase()))}catch{setCodes=new Set()}
+  return setCodes;
+}
+
+async function allPrints(card){
+  const oid=card.oracle_id||card.card_faces?.[0]?.oracle_id;
+  if(!oid)return [card];
+  const out=[];
+  let url='/cards/search?unique=prints&order=released&dir=desc&include_extras=true&include_variations=true&q='+encodeURIComponent('oracleid:'+oid);
+  try{for(let i=0;url&&i<8;i++){const j=await sf(url);out.push(...j.data);url=j.has_more?j.next_page:null}}catch{}
+  const paper=out.filter(p=>!p.digital);
+  return paper.length?paper:(out.length?out:[card]);
+}
+
+/* ---------- string similarity ---------- */
+function lev(a,b){
+  const m=a.length,n=b.length;let prev=Array.from({length:n+1},(_,i)=>i);
+  for(let i=1;i<=m;i++){const cur=[i];for(let j=1;j<=n;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur}
+  return prev[n];
+}
+function sim(a,b){
+  a=a.toLowerCase().replace(/[^a-z]/g,'');b=b.toLowerCase().replace(/[^a-z]/g,'');
+  if(!a||!b)return 0;return 1-lev(a,b)/Math.max(a.length,b.length);
+}
+
+/* ---------- camera ---------- */
+const video=document.createElement('video');video.playsInline=true;video.muted=true;
+const view=$('#view'),vctx=view.getContext('2d');
+let stream=null,raf=0;
+const NAME={x:.06,y:.035,w:.72,h:.068};   // title bar, left of the mana cost
+const INFO={x:.035,y:.885,w:.47,h:.092};  // collector number + set code + language
+function guide(W,H){let gh=H*.86,gw=gh*63/88;if(gw>W*.9){gw=W*.9;gh=gw*88/63}return{x:(W-gw)/2,y:(H-gh)/2,w:gw,h:gh}}
+
+function camMsg(html){const m=$('#camMsg');m.hidden=!html;if(html)m.innerHTML=html}
+async function startCam(deviceId){
+  stopCam();
+  if(!navigator.mediaDevices?.getUserMedia){camMsg('<p>This browser can\'t open the camera here. Open it from an https:// address, or use Take photo.</p>');return}
+  try{
+    const size={width:{ideal:1920},height:{ideal:1080}};
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:deviceId?{deviceId:{exact:deviceId},...size}:{facingMode:'environment',...size}});
+  }catch(e){camMsg(`<p>Couldn't open the camera (${esc(e.name)}). Allow camera access in your browser settings and try again, or use Take photo.</p><button class="pri" id="camStart">Try again</button>`);return}
+  video.srcObject=stream;await video.play();
+  camMsg('');$('#scanBtn').disabled=false;
+  try{localStorage.setItem(KEY+'-cam','1')}catch{}
+  listCams();draw();
+}
+function stopCam(){cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null}
+async function listCams(){
+  const sel=$('#cam');
+  const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const cur=stream?.getVideoTracks()[0]?.getSettings().deviceId;
+  sel.innerHTML=devs.map((d,i)=>`<option value="${esc(d.deviceId)}"${d.deviceId===cur?' selected':''}>${esc(d.label||'Camera '+(i+1))}</option>`).join('');
+  sel.hidden=devs.length<2;
+}
+function draw(){
+  if(!stream)return;
+  const W=video.videoWidth,H=video.videoHeight;
+  if(W){
+    if(view.width!==W||view.height!==H){view.width=W;view.height=H}
+    vctx.drawImage(video,0,0);
+    const g=guide(W,H);
+    vctx.fillStyle='rgba(0,0,0,.5)';
+    vctx.beginPath();vctx.rect(0,0,W,H);vctx.rect(g.x,g.y,g.w,g.h);vctx.fill('evenodd');
+    vctx.lineWidth=Math.max(2,W/400);
+    vctx.strokeStyle='#fff';vctx.strokeRect(g.x,g.y,g.w,g.h);
+    vctx.strokeStyle='#ff6a4a';
+    for(const r of [NAME,INFO])vctx.strokeRect(g.x+r.x*g.w,g.y+r.y*g.h,r.w*g.w,r.h*g.h);
+  }
+  raf=requestAnimationFrame(draw);
+}
+function grabFrame(){
+  const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;
+  c.getContext('2d').drawImage(video,0,0);
+  return{src:c,rect:guide(c.width,c.height)};
+}
+
+/* crop a region of the card, upscale, grayscale, stretch contrast, make text dark on light */
+function crop(src,rect,r,targetW){
+  const sx=rect.x+r.x*rect.w,sy=rect.y+r.y*rect.h,sw=r.w*rect.w,sh=r.h*rect.h;
+  const k=targetW/sw,c=document.createElement('canvas');
+  c.width=Math.round(sw*k);c.height=Math.max(1,Math.round(sh*k));
+  const x=c.getContext('2d',{willReadFrequently:true});
+  x.imageSmoothingQuality='high';x.drawImage(src,sx,sy,sw,sh,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),p=d.data,n=p.length/4,g=new Float32Array(n),hist=new Uint32Array(256);
+  let sum=0;
+  for(let i=0;i<n;i++){const v=.299*p[i*4]+.587*p[i*4+1]+.114*p[i*4+2];g[i]=v;sum+=v;hist[v|0]++}
+  let lo=0,hi=255,acc=0;
+  for(let v=0;v<256;v++){acc+=hist[v];if(acc>n*.02){lo=v;break}}
+  acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>n*.02){hi=v;break}}
+  const inv=sum/n<115,s=255/Math.max(1,hi-lo);
+  for(let i=0;i<n;i++){let v=(g[i]-lo)*s;if(inv)v=255-v;p[i*4]=p[i*4+1]=p[i*4+2]=v}
+  x.putImageData(d,0,0);return c;
+}
+
+/* ---------- OCR ---------- */
+let workerP=null;
+function getWorker(){
+  if(!workerP){
+    if(!window.Tesseract)return Promise.reject(new Error('text recognition didn\'t load (are you offline?)'));
+    status('Loading text recognition (first scan only)…');
+    workerP=Tesseract.createWorker('eng',1).catch(e=>{workerP=null;throw e});
+  }
+  return workerP;
+}
+const cleanName=t=>t.replace(/[^A-Za-z0-9 ,'\-]/g,' ').replace(/\s+/g,' ').trim().replace(/^[^A-Za-z]+/,'').replace(/(\s\S{1,2})+$/,m=>/^\s(of|to|in|an|a)$/i.test(m)?m:'');
+const LANGS='EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|RU|CS|CT|PH|ZHS|ZHT';
+const SWAP={0:'O',O:'0',1:'I',I:'1',5:'S',S:'5',8:'B',B:'8',2:'Z',Z:'2',6:'G',G:'6'};
+function variants(t){let out=[''];for(const ch of t)out=out.flatMap(p=>SWAP[ch]?[p+ch,p+SWAP[ch]]:[p+ch]);return out}
+function parseInfo(text,codes){
+  const t=text.toUpperCase();
+  const m=t.match(new RegExp('([A-Z0-9]{3,5})\\s*\\W?\\s*(?:'+LANGS+')\\b'));
+  const toks=(t.match(/[A-Z0-9]{3,5}/g)||[]).filter(x=>/[A-Z]/.test(x));
+  const cands=[...(m?[m[1]]:[]),...toks];
+  let set='',tok='';
+  outer:for(const c of cands)for(const v of variants(c))if(!codes.size?c===v:codes.has(v)){set=v;tok=c;break outer}
+  const rest=tok?t.replace(tok,' '):t;
+  const f=rest.match(/(\d{1,4})\s*\/\s*\d{1,4}/)||rest.match(/(?:^|\s)(\d{1,4})(?=[A-Z]?\s|$)/m);
+  return{set,cn:f?String(parseInt(f[1],10)):''};
+}
+
+let busy=false;
+async function scan(frame){
+  if(busy)return;busy=true;$('#scanBtn').disabled=true;
+  try{
+    const nc=crop(frame.src,frame.rect,NAME,1100),ic=crop(frame.src,frame.rect,INFO,900);
+    $('#crops').replaceChildren(nc,ic);
+    const [w,codes]=await Promise.all([getWorker(),loadSets()]);
+    status('Reading card…');
+    await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});
+    const nt=(await w.recognize(nc)).data.text;
+    await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ '});
+    const it=(await w.recognize(ic)).data.text;
+    const name=cleanName(nt),{set,cn}=parseInfo(it,codes);
+    $('#fName').value=name;$('#fSet').value=set;$('#fCn').value=cn;
+    $('#raw').textContent=`Name box: ${nt.trim()||'(nothing)'}\nCorner box: ${it.trim().replace(/\s*\n\s*/g,' / ')||'(nothing)'}\n\nUnderstood as: ${name||'?'} · set ${set||'?'} · #${cn||'?'}`;
+    await lookup();
+  }catch(e){status('Scan failed: '+e.message,true)}
+  finally{busy=false;$('#scanBtn').disabled=!stream}
+}
+
+/* ---------- lookup ---------- */
+let cur=null,prints=[];
+async function lookup(){
+  const name=$('#fName').value.trim(),set=$('#fSet').value.trim().toLowerCase(),cn=$('#fCn').value.trim().replace(/^0+(?=\d)/,'');
+  if(!name&&!(set&&cn)){status('Couldn\'t read the card. Line it up with the frame, or type the name.',true);return}
+  status('Looking up…');
+  let card=null,how='';
+  if(set&&cn){try{card=await sf(`/cards/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`);how='exact'}catch{}}
+  // a misread set/number can hit a real but different card: trust the name when they disagree
+  if(card&&name.length>3&&sim(frontName(card),name)<.5&&sim(card.name,name)<.5){card=null;how=''}
+  if(!card&&name){try{card=await sf('/cards/named?fuzzy='+encodeURIComponent(name));how='name'}catch{}}
+  if(!card){status(`No card found${name?` for “${name}”`:''}. Fix the name and press Look up.`,true);return}
+  prints=await allPrints(card);
+  if(how==='name'&&set){
+    const p=prints.find(p=>p.set===set&&p.collector_number===cn)||prints.find(p=>p.set===set);
+    if(p){card=p;how='set'}
+  }
+  cur=prints.find(p=>p.id===card.id)||card;
+  if(!prints.some(p=>p.id===cur.id))prints.unshift(cur);
+  $('#pFilter').value='';
+  status({exact:'Exact printing matched by set code and collector number.',set:'Matched by name; printing picked from the set code. Check it below.',name:'Matched by name. Pick the right printing below.'}[how]);
+  showResult();
+}
+
+function updPrice(){
+  const f=$('#fFinish').value,p=priceOf(cur,f);
+  $('#cPrice').textContent=p?'$'+p:'No price listed';
+}
+function showResult(){
+  $('#result').hidden=false;
+  const img=$('#bigImg');img.src=imgOf(cur);img.alt=cur.name;
+  $('#cName').textContent=cur.name;
+  $('#cMeta').textContent=`${cur.set_name} (${cur.set.toUpperCase()}) · #${cur.collector_number} · ${cur.rarity?.[0].toUpperCase()+cur.rarity?.slice(1)} · ${(cur.released_at||'').slice(0,4)}`;
+  const fin=$('#fFinish'),prev=fin.value;
+  const fs=cur.finishes?.length?cur.finishes:['nonfoil'];
+  fin.innerHTML=fs.map(f=>`<option value="${esc(f)}">${esc(FIN[f]||f)}</option>`).join('');
+  if(fs.includes(prev))fin.value=prev;
+  updPrice();renderPrints();
+}
+function renderPrints(){
+  const q=$('#pFilter').value.toLowerCase().trim();
+  const list=prints.filter(p=>!q||`${p.set_name} ${p.set} ${p.collector_number}`.toLowerCase().includes(q));
+  $('#pCount').textContent=`${prints.length} printing${prints.length===1?'':'s'}`;
+  $('#prints').innerHTML=list.map(p=>`<button class="pr${p.id===cur.id?' on':''}" data-id="${esc(p.id)}" title="${esc(p.set_name)}"><img loading="lazy" src="${esc(imgOf(p,'small'))}" alt=""><b>${esc(p.set.toUpperCase())} #${esc(p.collector_number)}</b><span>${esc(p.set_name)}</span><span>${esc((p.released_at||'').slice(0,4))}${anyPrice(p)?' · $'+esc(anyPrice(p)):''}</span></button>`).join('')||'<p class="hint">No printings match.</p>';
+  const on=$('#prints .on');if(on){const s=$('#prints');s.scrollLeft=on.offsetLeft-s.offsetLeft-s.clientWidth/2+on.offsetWidth/2}
+}
+
+/* ---------- collection ---------- */
+let recent=[];
+const itemPrice=x=>x.prices?.[PK[x.finish]]||'';
+function addCur(){
+  if(!cur)return;
+  const finish=$('#fFinish').value,cond=$('#fCond').value,lang=$('#fLang').value,qty=Math.max(1,parseInt($('#fQty').value,10)||1);
+  const key=[cur.id,finish,cond,lang].join('|');
+  let it=col.find(x=>x.key===key);
+  if(it)it.qty+=qty;
+  else col.push(it={key,id:cur.id,name:cur.name,set:cur.set,setName:cur.set_name,cn:cur.collector_number,rarity:cur.rarity,
+    type:cur.type_line||cur.card_faces?.[0]?.type_line||'',img:imgOf(cur),prices:cur.prices||{},finish,cond,lang,qty,added:Date.now()});
+  save();
+  recent.unshift({key,qty,label:`${qty}× ${cur.name} · ${cur.set.toUpperCase()} #${cur.collector_number}${finish!=='nonfoil'?' · '+FIN[finish]:''}`});
+  recent=recent.slice(0,8);
+  renderRecent();renderStats();
+  toast('Added '+recent[0].label);
+  $('#fQty').value=1;
+}
+function renderRecent(){
+  $('#recentBox').hidden=!recent.length;
+  $('#recent').innerHTML=recent.map((r,i)=>`<li><span>${esc(r.label)}</span><button data-i="${i}">Undo</button></li>`).join('');
+}
+$('#recent').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const r=recent[+b.dataset.i],it=col.find(x=>x.key===r.key);
+  if(it){it.qty-=r.qty;if(it.qty<=0)col=col.filter(x=>x!==it);save()}
+  recent.splice(+b.dataset.i,1);renderRecent();renderStats();
+};
+function renderStats(){
+  let total=0,val=0;for(const x of col){total+=x.qty;val+=(+itemPrice(x)||0)*x.qty}
+  $('#sUnique').textContent=col.length.toLocaleString();$('#sTotal').textContent=total.toLocaleString();$('#sValue').textContent=money(val);
+}
+function renderCol(){
+  const q=$('#cSearch').value.toLowerCase().trim(),s=$('#cSort').value;
+  const list=col.filter(x=>!q||`${x.name} ${x.setName} ${x.set} ${x.type}`.toLowerCase().includes(q));
+  const v=x=>+itemPrice(x)||0;
+  const cnc=(a,b)=>(parseInt(a.cn)||0)-(parseInt(b.cn)||0);
+  list.sort({added:(a,b)=>b.added-a.added,name:(a,b)=>a.name.localeCompare(b.name),value:(a,b)=>v(b)-v(a),set:(a,b)=>a.setName.localeCompare(b.setName)||cnc(a,b)}[s]);
+  $('#grid').innerHTML=list.length?list.map(x=>`<article class="card" data-k="${esc(x.key)}"><img loading="lazy" src="${esc(x.img)}" alt="${esc(x.name)}"><div class="info"><b>${esc(x.name)}</b><span class="sub">${esc(x.set.toUpperCase())} #${esc(x.cn)} · ${esc(x.cond)}${x.lang!=='en'?' · '+esc(x.lang.toUpperCase()):''}${x.finish!=='nonfoil'?` · <em>${esc(FIN[x.finish]||x.finish)}</em>`:''}</span><div class="row"><button data-a="-1" aria-label="Remove one ${esc(x.name)}">−</button><span class="q">${x.qty}</span><button data-a="1" aria-label="Add one ${esc(x.name)}">+</button><span class="pv">${itemPrice(x)?'$'+esc(itemPrice(x)):'—'}</span></div></div></article>`).join('')
+    :`<p class="empty">${col.length?'No cards match your search.':'Your collection is empty. Scan a card to start.'}</p>`;
+}
+$('#grid').onclick=e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const it=col.find(x=>x.key===b.closest('.card').dataset.k);if(!it)return;
+  it.qty+=+b.dataset.a;
+  if(it.qty<=0){col=col.filter(x=>x!==it);toast(`Removed ${it.name}`)}
+  save();renderCol();renderStats();
+};
+
+function download(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+const csvCell=v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':String(v);
+$('#expCsv').onclick=()=>{
+  const rows=[['Count','Name','Set','Set Name','Collector Number','Finish','Condition','Language','Price USD','Scryfall ID']];
+  for(const x of col)rows.push([x.qty,x.name,x.set.toUpperCase(),x.setName,x.cn,x.finish,x.cond,x.lang,itemPrice(x),x.id]);
+  download(`mtg-collection-${new Date().toLocaleDateString('en-CA')}.csv`,rows.map(r=>r.map(csvCell).join(',')).join('\n'),'text/csv');
+};
+$('#expJson').onclick=()=>download(`mtg-collection-backup-${new Date().toLocaleDateString('en-CA')}.json`,JSON.stringify({version:1,cards:col},null,1),'application/json');
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const data=JSON.parse(await f.text()),cards=Array.isArray(data)?data:data.cards;
+    if(!Array.isArray(cards))throw new Error('not a backup file');
+    let n=0;
+    for(const c of cards){if(!c?.key||!c.id)continue;const it=col.find(x=>x.key===c.key);if(it)it.qty=Math.max(it.qty,c.qty);else col.push(c);n++}
+    save();renderCol();renderStats();toast(`Restored ${n} entries`);
+  }catch(err){toast('Restore failed: '+err.message)}
+};
+$('#refresh').onclick=async e=>{
+  const b=e.target;if(!col.length)return;b.disabled=true;
+  try{
+    const ids=[...new Set(col.map(x=>x.id))];
+    for(let i=0;i<ids.length;i+=75){
+      b.textContent=`Updating ${Math.min(i+75,ids.length)}/${ids.length}…`;
+      const j=await sf('/cards/collection',{method:'POST',body:JSON.stringify({identifiers:ids.slice(i,i+75).map(id=>({id}))})});
+      const byId=new Map(j.data.map(c=>[c.id,c]));
+      for(const x of col){const c=byId.get(x.id);if(c){x.prices=c.prices;x.img=imgOf(c)||x.img}}
+    }
+    save();renderCol();renderStats();toast('Prices updated');
+  }catch(err){toast('Price update failed: '+err.message)}
+  finally{b.disabled=false;b.textContent='Refresh prices'}
+};
+
+/* ---------- autocomplete ---------- */
+let acT=0;
+$('#fName').addEventListener('input',e=>{
+  clearTimeout(acT);const q=e.target.value.trim();if(q.length<3)return;
+  acT=setTimeout(async()=>{try{const j=await sf('/cards/autocomplete?q='+encodeURIComponent(q));$('#ac').innerHTML=j.data.map(n=>`<option value="${esc(n)}">`).join('')}catch{}},250);
+});
+
+/* ---------- wiring ---------- */
+function tab(which){
+  const scanOn=which==='scan';
+  $('#tabScan').setAttribute('aria-selected',scanOn);$('#tabCol').setAttribute('aria-selected',!scanOn);
+  $('#scanView').hidden=!scanOn;$('#colView').hidden=scanOn;
+  if(!scanOn)renderCol();
+}
+$('#tabScan').onclick=()=>tab('scan');
+$('#tabCol').onclick=()=>tab('col');
+$('#camMsg').addEventListener('click',e=>{if(e.target.id==='camStart')startCam()});
+$('#cam').onchange=e=>startCam(e.target.value);
+$('#scanBtn').onclick=()=>stream&&scan(grabFrame());
+$('#uploadBtn').onclick=()=>$('#file').click();
+$('#photoBtn').onclick=()=>$('#photo').click();
+view.onclick=()=>stream&&!busy&&scan(grabFrame());
+$('#photo').onchange=$('#file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const img=await createImageBitmap(f);
+    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);
+    let w=c.width,h=w*88/63;if(h>c.height){h=c.height;w=h*63/88}
+    scan({src:c,rect:{x:(c.width-w)/2,y:(c.height-h)/2,w,h}});
+  }catch(err){status('Couldn\'t open that image: '+err.message,true)}
+};
+$('#find').onsubmit=e=>{e.preventDefault();lookup()};
+$('#prints').onclick=e=>{const b=e.target.closest('.pr');if(!b)return;cur=prints.find(p=>p.id===b.dataset.id)||cur;showResult()};
+$('#pFilter').oninput=renderPrints;
+$('#fFinish').onchange=updPrice;
+$('#addBtn').onclick=addCur;
+$('#cSearch').oninput=renderCol;
+$('#cSort').onchange=renderCol;
+document.addEventListener('keydown',e=>{
+  if(e.code!=='Space'||$('#scanView').hidden||!stream)return;
+  if(e.target.closest('input,select,textarea,button'))return;
+  e.preventDefault();scan(grabFrame());
+});
+
+renderStats();
+try{if(localStorage.getItem(KEY+'-cam'))startCam()}catch{}
+loadSets();
+}
+</script>
+</body>
+</html>
